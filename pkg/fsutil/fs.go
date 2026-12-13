@@ -13,8 +13,11 @@ import (
 func IsFsPathCaseSensitive(path string) (bool, error) {
 	// The case sensitivity of the fs of "path" is determined by case flipping
 	// the first letter rune from the base string of the path
-	// If the resulting flipped path exists then the fs should not be case sensitive
-	// ( we check the file mod time to avoid matching an existing path )
+	// If the flipped path does not exist then the fs is case sensitive
+	// If the flipped path exists and is the same file as path then the fs is not case sensitive
+	// If the flipped path exists and is a different file ( e.g. sibling folders "Album" and "album" )
+	// then the fs is case sensitive
+	// If the base string has no letter to flip, the parent folder is checked instead
 
 	fi, err := os.Stat(path)
 	if err != nil { // path cannot be stat'd
@@ -24,7 +27,11 @@ func IsFsPathCaseSensitive(path string) (bool, error) {
 	base := filepath.Base(path)
 	fBase, err := flipCaseSingle(base)
 	if err != nil { // cannot be case flipped
-		return false, err
+		parent := filepath.Dir(path)
+		if parent == path { // reached the root
+			return false, err
+		}
+		return IsFsPathCaseSensitive(parent)
 	}
 
 	flippedPath := filepath.Join(filepath.Dir(path), fBase)
@@ -34,10 +41,7 @@ func IsFsPathCaseSensitive(path string) (bool, error) {
 		return true, nil // fs of path should be case sensitive
 	}
 
-	if fiCase.ModTime().Equal(fi.ModTime()) { // file path exists and is the same
-		return false, nil // fs of path is not case sensitive
-	}
-	return false, fmt.Errorf("can not determine case sensitivity of path %s", path)
+	return !os.SameFile(fi, fiCase), nil
 }
 
 // flipCaseSingle flips the case ( lower<->upper ) of a single char from the string s
